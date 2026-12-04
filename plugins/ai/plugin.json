@@ -1,0 +1,6 @@
+{
+  "id": "ai",
+  "name": "AI",
+  "priority": 0,
+  "description": "Adds AI writing assistance backed by a self-hosted, OpenAI-compatible language model."
+}

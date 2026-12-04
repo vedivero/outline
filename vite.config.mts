@@ -194,6 +194,8 @@ export default ({ mode }: ConfigEnv) => {
       alias: {
         "~": path.resolve(import.meta.dirname, "./app"),
         "@shared": path.resolve(import.meta.dirname, "./shared"),
+        // Company: lets the app import plugin client code (plugins/ai).
+        plugins: path.resolve(import.meta.dirname, "./plugins"),
       },
     },
     build: {

@@ -41,6 +41,8 @@ import { ChangesNavigation } from "./ChangesNavigation";
 import ObservingBanner from "./ObservingBanner";
 import { SearchHighlightChip } from "./SearchHighlightChip";
 import ShareButton from "./ShareButton";
+import { AISummaryButton } from "plugins/ai/client/AISummaryButton";
+import env from "~/env";
 
 type Props = {
   document: Document;
@@ -278,6 +280,16 @@ function DocumentHeader({
               >
                 {document.collectionId ? t("Publish") : `${t("Publish")}…`}
               </Button>
+            </Action>
+          )}
+          {env.AI_ENABLED && !isRevision && !isCompact && (
+            <Action>
+              {/* Company: AI summary, hidden unless AI_ENABLED. */}
+              <AISummaryButton
+                document={document}
+                editor={editor}
+                canUpdate={!!can.update}
+              />
             </Action>
           )}
           {isMobile && (

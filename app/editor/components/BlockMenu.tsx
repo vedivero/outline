@@ -7,6 +7,8 @@ import Icon from "@shared/components/Icon";
 import type { MenuItem } from "@shared/editor/types";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
 import { TextHelper } from "@shared/utils/TextHelper";
+import { aiBlockMenuItems } from "plugins/ai/client/menuItems";
+import env from "~/env";
 import useCurrentUser from "~/hooks/useCurrentUser";
 import useStores from "~/hooks/useStores";
 import getMenuItems from "../menus/block";
@@ -118,6 +120,12 @@ function BlockMenu(props: Props) {
 
   const items = useMemo(() => {
     const baseItems = getMenuItems(t, elementRef);
+
+    // Company: AI items, filtered out by SuggestionsMenu in editors without
+    // the AI extension because their command does not exist there.
+    if (env.AI_ENABLED) {
+      baseItems.unshift(...aiBlockMenuItems(), { name: "separator" });
+    }
 
     if (!templateMenuItem) {
       return baseItems;

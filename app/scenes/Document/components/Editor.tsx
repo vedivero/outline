@@ -43,10 +43,13 @@ import DocumentTitle from "./DocumentTitle";
 import { first } from "es-toolkit/compat";
 import useShare from "@shared/hooks/useShare";
 import CodeWordBreak from "@shared/editor/extensions/CodeWordBreak";
+import AIExtension from "plugins/ai/client/AIExtension";
 
 const extensions = [
   CodeWordBreak,
   ...withUIExtensions(withComments(richExtensions)),
+  // Company: AI writing assistant, inactive unless AI_ENABLED.
+  AIExtension,
 ];
 
 type Props = Omit<EditorProps, "editorStyle"> & {
