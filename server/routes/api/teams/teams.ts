@@ -14,6 +14,7 @@ import { authorize } from "@server/policies";
 import { presentTeam, presentPolicies } from "@server/presenters";
 import type { APIContext } from "@server/types";
 import { RateLimiterStrategy } from "@server/utils/RateLimiter";
+import { isCompanyMode } from "@server/utils/companyAuth";
 import { safeEqual } from "@server/utils/crypto";
 import * as T from "./schema";
 
@@ -28,6 +29,27 @@ const handleTeamUpdate = async (ctx: APIContext<T.TeamsUpdateSchemaReq>) => {
     transaction,
   });
   authorize(user, "update", team);
+
+  // In company sign-in mode the sign-in settings are fixed by the server.
+  if (isCompanyMode()) {
+    const { guestSignin, allowedDomains } = ctx.input.body;
+    if (guestSignin === false) {
+      throw ValidationError(
+        "Email sign-in is required and cannot be disabled on this server"
+      );
+    }
+
+    const currentDomains = team.allowedDomains.map((domain) => domain.name);
+    if (
+      allowedDomains !== undefined &&
+      (allowedDomains.length !== currentDomains.length ||
+        allowedDomains.some((domain) => !currentDomains.includes(domain)))
+    ) {
+      throw ValidationError(
+        "Allowed domains are set by the server and cannot be changed"
+      );
+    }
+  }
 
   const updatedTeam = await teamUpdater(ctx, {
     params: ctx.input.body,

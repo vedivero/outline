@@ -15,8 +15,19 @@ import { RateLimiterStrategy } from "@server/utils/RateLimiter";
 import { VerificationCode } from "@server/utils/VerificationCode";
 import { signIn } from "@server/utils/authentication";
 import { getTokenFromCookie } from "@server/utils/csrf";
-import { getUserForEmailSigninToken } from "@server/utils/jwt";
+import {
+  assertCompanyEmail,
+  isCompanyEmail,
+  isCompanyMode,
+} from "@server/utils/companyAuth";
+import { getJWTPayload, getUserForEmailSigninToken } from "@server/utils/jwt";
 import { getTeamFromContext } from "@server/utils/passport";
+import {
+  EmailSignupTokenType,
+  findOrCreateCompanyUser,
+  getEmailSignupToken,
+  verifyEmailSignupToken,
+} from "./companySignup";
 import * as T from "./schema";
 import { CSRF } from "@shared/constants";
 
@@ -48,6 +59,9 @@ router.post(
       throw AuthorizationError();
     }
 
+    // In company sign-in mode only allowed domains may sign in or sign up.
+    assertCompanyEmail(email);
+
     const user = await User.scope("withAuthentications").findOne({
       where: {
         teamId: team.id,
@@ -56,6 +70,28 @@ router.post(
     });
 
     if (!user) {
+      // In company sign-in mode a new address receives a verification email,
+      // and the account is created only once the address is verified.
+      if (isCompanyMode() && !team.inviteRequired) {
+        const signupEmail = email.toLowerCase();
+        let verificationCode: string | undefined;
+        if (preferOTP) {
+          verificationCode = VerificationCode.generate();
+          await VerificationCode.store(team.id, signupEmail, verificationCode);
+        }
+
+        await new SigninEmail({
+          to: signupEmail,
+          language: env.DEFAULT_LANGUAGE,
+          token: preferOTP
+            ? undefined
+            : getEmailSignupToken(ctx, team, signupEmail),
+          teamUrl: team.url,
+          client,
+          verificationCode,
+        }).schedule();
+      }
+
       ctx.body = {
         success: true,
       };
@@ -133,7 +169,17 @@ const emailCallback = async (ctx: APIContext<T.EmailCallbackReq>) => {
   let user: User | null = null;
 
   try {
-    if (token) {
+    if (token && getJWTPayload(token).type === EmailSignupTokenType) {
+      const verified = await verifyEmailSignupToken(ctx, token);
+      const team = await getTeamFromContext(ctx);
+
+      if (!team || team.id !== verified.teamId || !isCompanyMode()) {
+        ctx.redirect("/?notice=auth-error&description=Unknown%20team");
+        return;
+      }
+
+      user = await findOrCreateCompanyUser(ctx, team, verified.email);
+    } else if (token) {
       user = await getUserForEmailSigninToken(ctx, token as string);
     } else if (code && email) {
       const team = await getTeamFromContext(ctx);
@@ -150,13 +196,23 @@ const emailCallback = async (ctx: APIContext<T.EmailCallbackReq>) => {
         },
       });
 
-      if (!user || !(await VerificationCode.verify(team.id, email, code))) {
+      // In company sign-in mode a code can also verify a new address.
+      const canSignup = !user && isCompanyMode() && isCompanyEmail(email);
+
+      if (
+        (!user && !canSignup) ||
+        !(await VerificationCode.verify(team.id, email, code))
+      ) {
         ctx.redirect(`/?notice=invalid-code`);
         return;
       }
 
       // Delete the code after successful verification
       await VerificationCode.delete(team.id, email);
+
+      if (!user) {
+        user = await findOrCreateCompanyUser(ctx, team, email);
+      }
     } else {
       ctx.redirect("/?notice=auth-error&description=Missing%20token");
       return;
@@ -171,6 +227,10 @@ const emailCallback = async (ctx: APIContext<T.EmailCallbackReq>) => {
 
   if (!user) {
     return ctx.redirect(`/?notice=invalid-code`);
+  }
+
+  if (!isCompanyEmail(user.email ?? "")) {
+    return ctx.redirect(`/?notice=domain-not-allowed`);
   }
 
   if (!user.team.emailSigninEnabled) {

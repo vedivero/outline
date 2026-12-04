@@ -4,16 +4,20 @@ import type Team from "@server/models/Team";
 import User from "@server/models/User";
 import UserPasskey from "@server/models/UserPasskey";
 import { Hook, PluginManager } from "@server/utils/PluginManager";
+import { isAllowedAuthProvider } from "@server/utils/companyAuth";
 
 export default class AuthenticationHelper {
   /**
    * Returns the enabled authentication provider configurations for the current
-   * installation.
+   * installation. In company sign-in mode only email and passkeys are returned,
+   * so the routes of other providers are never registered.
    *
    * @returns A list of authentication providers
    */
   public static get providers() {
-    return PluginManager.getHooks(Hook.AuthProvider);
+    return PluginManager.getHooks(Hook.AuthProvider).filter((hook) =>
+      isAllowedAuthProvider(hook.value.id)
+    );
   }
 
   /**

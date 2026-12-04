@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker";
 import SigninEmail from "@server/emails/templates/SigninEmail";
 import WelcomeEmail from "@server/emails/templates/WelcomeEmail";
-import type { User } from "@server/models";
-import { AuthenticationProvider, Event } from "@server/models";
+import env from "@server/env";
+import { AuthenticationProvider, Event, User } from "@server/models";
 import {
   buildInvite,
   buildUser,
@@ -371,6 +371,189 @@ describe("email", () => {
         userId: user.id,
       });
       expect(event).toBeNull();
+    });
+  });
+
+  describe("company sign-in mode", () => {
+    const originalDomains = env.ALLOWED_EMAIL_DOMAINS;
+    const originalDays = env.SESSION_DURATION_DAYS;
+
+    beforeEach(() => {
+      env.ALLOWED_EMAIL_DOMAINS = ["company.test"];
+      env.SESSION_DURATION_DAYS = 30;
+    });
+
+    afterEach(() => {
+      env.ALLOWED_EMAIL_DOMAINS = originalDomains;
+      env.SESSION_DURATION_DAYS = originalDays;
+    });
+
+    /**
+     * Returns the props of the most recently scheduled sign-in email.
+     *
+     * @param spy the spy on SigninEmail.prototype.schedule.
+     * @returns the props passed to the email.
+     */
+    function lastEmailProps(spy: { mock: { contexts: unknown[] } }) {
+      const context = spy.mock.contexts[spy.mock.contexts.length - 1] as {
+        props: { to: string; token?: string; verificationCode?: string };
+      };
+      return context.props;
+    }
+
+    /**
+     * Requests a sign-in email for an address.
+     *
+     * @param email the email address.
+     * @param subdomain the subdomain of the team.
+     * @param preferOTP whether to request a code instead of a link.
+     * @returns the response.
+     */
+    function requestEmail(email: string, subdomain: string, preferOTP = false) {
+      return server.post("/auth/email", {
+        body: { email, preferOTP },
+        headers: { host: `${subdomain}.outline.dev` },
+      });
+    }
+
+    /**
+     * Opens a sign-in link or submits a code.
+     *
+     * @param params the callback parameters.
+     * @param subdomain the subdomain of the team.
+     * @returns the response.
+     */
+    function callback(params: Record<string, string>, subdomain: string) {
+      const query = new URLSearchParams({ ...params, follow: "true" });
+      return server.get(`/auth/email.callback?${query}`, {
+        redirect: "manual",
+        headers: { host: `${subdomain}.outline.dev` },
+      });
+    }
+
+    /**
+     * Finds the user with an email address in a team.
+     *
+     * @param teamId the team id.
+     * @param email the email address.
+     * @returns the user, if any.
+     */
+    function findUser(teamId: string, email: string) {
+      return User.findOne({ where: { teamId, email } });
+    }
+
+    it("should reject addresses outside the allowed domains", async () => {
+      const spy = vi.spyOn(SigninEmail.prototype, "schedule");
+      const subdomain = buildSubdomain();
+      await buildTeam({ subdomain });
+
+      const res = await requestEmail("someone@gmail.com", subdomain);
+
+      expect(res.status).toEqual(403);
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
+    it("should sign up a new address only after the link is clicked", async () => {
+      const spy = vi.spyOn(SigninEmail.prototype, "schedule");
+      const subdomain = buildSubdomain();
+      const team = await buildTeam({ subdomain });
+      const email =
+        `${faker.string.alphanumeric(10)}@company.test`.toLowerCase();
+
+      const res = await requestEmail(email, subdomain);
+      expect(res.status).toEqual(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+      const props = lastEmailProps(spy);
+      expect(props.to).toEqual(email);
+      expect(props.token).toBeTruthy();
+
+      // No account exists until the address is verified.
+      expect(await findUser(team.id, email)).toBeNull();
+
+      const signin = await callback({ token: props.token! }, subdomain);
+      expect(signin.status).toEqual(302);
+
+      const user = await findUser(team.id, email);
+      expect(user).not.toBeNull();
+      expect(user!.role).toEqual(team.defaultUserRole);
+
+      // The test server is cloud hosted, so the session cookie is set when the
+      // transfer token in the redirect is exchanged.
+      const location = new URL(signin.headers.get("location")!);
+      expect(location.pathname).toEqual("/auth/redirect");
+      const session = await server.get(
+        `${location.pathname}${location.search}`,
+        {
+          redirect: "manual",
+          headers: { host: location.host },
+        }
+      );
+      const cookie = session.headers.get("set-cookie") ?? "";
+      const match = cookie.match(/accessToken=[^;]+;[^,]*expires=([^;]+)/i);
+      expect(match).not.toBeNull();
+      const expires = new Date(match![1]).getTime();
+      const days = (expires - Date.now()) / (24 * 60 * 60 * 1000);
+      expect(days).toBeGreaterThan(29);
+      expect(days).toBeLessThanOrEqual(30);
+      spy.mockRestore();
+    });
+
+    it("should not accept a sign-up link twice", async () => {
+      const spy = vi.spyOn(SigninEmail.prototype, "schedule");
+      const subdomain = buildSubdomain();
+      const team = await buildTeam({ subdomain });
+      const email =
+        `${faker.string.alphanumeric(10)}@company.test`.toLowerCase();
+
+      await requestEmail(email, subdomain);
+      const { token } = lastEmailProps(spy);
+
+      await callback({ token: token! }, subdomain);
+      const second = await callback({ token: token! }, subdomain);
+
+      expect(second.headers.get("location")).toContain("notice=auth-error");
+      expect(await User.count({ where: { teamId: team.id, email } })).toEqual(
+        1
+      );
+      spy.mockRestore();
+    });
+
+    it("should sign up a new address with a code", async () => {
+      const spy = vi.spyOn(SigninEmail.prototype, "schedule");
+      const subdomain = buildSubdomain();
+      const team = await buildTeam({ subdomain });
+      const email =
+        `${faker.string.alphanumeric(10)}@company.test`.toLowerCase();
+
+      await requestEmail(email, subdomain, true);
+      const { verificationCode } = lastEmailProps(spy);
+      expect(verificationCode).toHaveLength(6);
+      expect(await findUser(team.id, email)).toBeNull();
+
+      const wrong = await callback({ email, code: "000000" }, subdomain);
+      expect(wrong.headers.get("location")).toContain("notice=invalid-code");
+      expect(await findUser(team.id, email)).toBeNull();
+
+      const res = await callback({ email, code: verificationCode! }, subdomain);
+      expect(res.status).toEqual(302);
+      expect(await findUser(team.id, email)).not.toBeNull();
+      spy.mockRestore();
+    });
+
+    it("should not send a sign-up email when invites are required", async () => {
+      const spy = vi.spyOn(SigninEmail.prototype, "schedule");
+      const subdomain = buildSubdomain();
+      const team = await buildTeam({ subdomain, inviteRequired: true });
+      const email =
+        `${faker.string.alphanumeric(10)}@company.test`.toLowerCase();
+
+      const res = await requestEmail(email, subdomain);
+
+      expect(res.status).toEqual(200);
+      expect(spy).not.toHaveBeenCalled();
+      expect(await findUser(team.id, email)).toBeNull();
+      spy.mockRestore();
     });
   });
 });

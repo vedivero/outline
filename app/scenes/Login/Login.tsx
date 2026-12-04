@@ -263,10 +263,10 @@ function Login({ children, onBack }: Props) {
   const clientType = Desktop.isElectron() ? Client.Desktop : Client.Web;
   const preferOTP = isPWA || !!forceOTP;
 
-  if (firstRun) {
+  if (firstRun && !emailLinkSentTo) {
     return (
       <React.Suspense fallback={null}>
-        <WorkspaceSetup onBack={onBack} />
+        <WorkspaceSetup onBack={onBack} onEmailSuccess={handleEmailSuccess} />
       </React.Suspense>
     );
   }

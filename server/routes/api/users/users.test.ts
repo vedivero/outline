@@ -1,6 +1,7 @@
 import { faker } from "@faker-js/faker";
 import { EmailDisplay, Plan, TeamPreference, UserRole } from "@shared/types";
 import ConfirmUpdateEmail from "@server/emails/templates/ConfirmUpdateEmail";
+import env from "@server/env";
 import { Team, TeamDomain } from "@server/models";
 import {
   buildTeam,
@@ -855,6 +856,29 @@ describe("#users.invite", () => {
     const body = await res.json();
     expect(res.status).toEqual(200);
     expect(body.data.sent.length).toEqual(1);
+  });
+
+  it("should reject admin invites outside ALLOWED_EMAIL_DOMAINS", async () => {
+    const originalDomains = env.ALLOWED_EMAIL_DOMAINS;
+    env.ALLOWED_EMAIL_DOMAINS = ["company.test"];
+    onTestFinished(() => {
+      env.ALLOWED_EMAIL_DOMAINS = originalDomains;
+    });
+
+    const user = await buildAdmin();
+    const rejected = await server.post("/api/users.invite", user, {
+      body: {
+        invites: [{ email: "test@example.com", name: "Test", role: "member" }],
+      },
+    });
+    expect(rejected.status).toEqual(403);
+
+    const accepted = await server.post("/api/users.invite", user, {
+      body: {
+        invites: [{ email: "test@company.test", name: "Test", role: "member" }],
+      },
+    });
+    expect(accepted.status).toEqual(200);
   });
 
   it("should require invites to be an array", async () => {

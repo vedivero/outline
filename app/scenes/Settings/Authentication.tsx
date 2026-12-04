@@ -38,6 +38,8 @@ function Authentication() {
   const can = usePolicy(team);
   const { t } = useTranslation();
   const theme = useTheme();
+  const companyDomains: string[] | undefined = env.ALLOWED_EMAIL_DOMAINS;
+  const isCompanyMode = !!companyDomains?.length;
 
   const {
     data: providers,
@@ -336,16 +338,22 @@ function Authentication() {
           }
           name="guestSignin"
           description={
-            env.EMAIL_ENABLED
-              ? t("Allow members to sign in using their email address")
-              : t("The server must have SMTP configured to enable this setting")
+            isCompanyMode
+              ? t(
+                  "Email sign-in is required on this server and cannot be disabled"
+                )
+              : env.EMAIL_ENABLED
+                ? t("Allow members to sign in using their email address")
+                : t(
+                    "The server must have SMTP configured to enable this setting"
+                  )
           }
         >
           <Switch
             id="guestSignin"
             checked={team.guestSignin}
             onChange={handleGuestSigninChange}
-            disabled={!env.EMAIL_ENABLED}
+            disabled={!env.EMAIL_ENABLED || isCompanyMode}
           />
         </SettingRow>
 
@@ -374,7 +382,21 @@ function Authentication() {
       </SettingsSection>
 
       <SettingsSection title={t("Restrictions")}>
-        <DomainManagement onSuccess={showSuccessMessage} />
+        {isCompanyMode ? (
+          <SettingRow
+            label={t("Allowed domains")}
+            name="allowedDomains"
+            description={t(
+              "Only these email domains can sign up, sign in and be invited. This is set by the server and cannot be changed here."
+            )}
+          >
+            <Text type="secondary">
+              {(companyDomains ?? []).map((domain) => `@${domain}`).join(", ")}
+            </Text>
+          </SettingRow>
+        ) : (
+          <DomainManagement onSuccess={showSuccessMessage} />
+        )}
       </SettingsSection>
     </Scene>
   );

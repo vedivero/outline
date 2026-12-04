@@ -1,11 +1,13 @@
 import { EmailIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import styled from "styled-components";
 import { Client } from "@shared/types";
 import ButtonLarge from "~/components/ButtonLarge";
 import InputLarge from "~/components/InputLarge";
 import PluginIcon from "~/components/PluginIcon";
+import env from "~/env";
 import { client } from "~/utils/ApiClient";
 import Desktop from "~/utils/Desktop";
 import { getRedirectUrl } from "~/utils/urls";
@@ -41,6 +43,17 @@ function AuthenticationProvider(props: Props) {
     event.preventDefault();
 
     if (authState === "email" && email) {
+      const allowedDomains: string[] | undefined = env.ALLOWED_EMAIL_DOMAINS;
+      const emailDomain = email.trim().toLowerCase().split("@").pop() ?? "";
+      if (allowedDomains?.length && !allowedDomains.includes(emailDomain)) {
+        toast.error(
+          t("Only {{ domains }} email addresses can be used.", {
+            domains: allowedDomains.map((domain) => `@${domain}`).join(", "),
+          })
+        );
+        return;
+      }
+
       setSubmitting(true);
 
       try {
@@ -56,8 +69,9 @@ function AuthenticationProvider(props: Props) {
           setSubmitting(false);
           onEmailSuccess?.(email);
         }
-      } catch (_err) {
+      } catch (err) {
         setSubmitting(false);
+        toast.error(err instanceof Error ? err.message : String(err));
       }
     } else {
       setAuthState("email");

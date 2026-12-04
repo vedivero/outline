@@ -24,6 +24,7 @@ import {
   IsInCaseInsensitive,
   IsDatabaseUrl,
   IsMailboxAddress,
+  RequiresTruthy,
 } from "@server/utils/validators";
 import Deprecated from "./models/decorators/Deprecated";
 import { getArg } from "./utils/args";
@@ -435,6 +436,30 @@ export class Environment {
   @Public
   public EMAIL_ENABLED =
     !!(this.SMTP_HOST || this.SMTP_SERVICE) || this.isDevelopment;
+
+  /**
+   * Company sign-in mode. A comma separated list of email domains, for example
+   * "example.com,example.org". When set, only addresses in these domains can
+   * sign up, sign in, be invited or be used as an account email, and sign-in
+   * is limited to email verification and passkeys. Email must be configured.
+   */
+  @Public
+  @IsOptional()
+  @RequiresTruthy("EMAIL_ENABLED")
+  public ALLOWED_EMAIL_DOMAINS = this.toOptionalCommaList(
+    environment.ALLOWED_EMAIL_DOMAINS?.toLowerCase()
+  )?.filter((domain) => domain.length > 0);
+
+  /**
+   * How many days a sign-in session lasts before the user must sign in again.
+   * Defaults to roughly three months when not set.
+   */
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  public SESSION_DURATION_DAYS = this.toOptionalNumber(
+    environment.SESSION_DURATION_DAYS
+  );
 
   /**
    * Optional hostname of the client, used for identifying to the server

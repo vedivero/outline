@@ -141,6 +141,39 @@ export function CannotUseWithout(
 }
 
 /**
+ * Class-validator decorator that requires another property to be truthy for
+ * the decorated property to be valid.
+ *
+ * @param property the name of the property that must be truthy.
+ * @param validationOptions options passed to the validator.
+ * @returns a property decorator.
+ */
+export function RequiresTruthy(
+  property: string,
+  validationOptions?: ValidationOptions
+) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: "requiresTruthy",
+      target: object.constructor,
+      propertyName,
+      constraints: [property],
+      options: validationOptions,
+      validator: {
+        validate<T>(_value: T, args: ValidationArguments) {
+          const obj = args.object as unknown as T;
+          const required = args.constraints[0] as keyof T;
+          return !!obj[required];
+        },
+        defaultMessage(args: ValidationArguments) {
+          return `${propertyName} cannot be used unless ${args.constraints[0]} is enabled.`;
+        },
+      },
+    });
+  };
+}
+
+/**
  * Class-validator decorator that forbids another property from being set when
  * the decorated property is set.
  *

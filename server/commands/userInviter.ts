@@ -7,6 +7,7 @@ import { User, Team } from "@server/models";
 import { UserFlag } from "@server/models/User";
 import type { APIContext } from "@server/types";
 import { DomainNotAllowedError } from "@server/errors";
+import { assertCompanyEmail } from "@server/utils/companyAuth";
 import { authorize, can } from "@server/policies";
 
 export type Invite = {
@@ -49,6 +50,12 @@ export default async function userInviter(
   );
   // filter out any existing users in the system
   const emails = normalizedInvites.map((invite) => invite.email);
+
+  // In company sign-in mode every invite must use an allowed domain, even
+  // when sent by an admin.
+  for (const email of emails) {
+    assertCompanyEmail(email);
+  }
 
   if (!can(user, "update", team)) {
     for (const email of emails) {

@@ -29,6 +29,7 @@ import { presentUser, presentPolicies } from "@server/presenters";
 import type { APIContext } from "@server/types";
 import { AuthenticationType } from "@server/types";
 import { RateLimiterStrategy } from "@server/utils/RateLimiter";
+import { isCompanyEmail } from "@server/utils/companyAuth";
 import { safeEqual } from "@server/utils/crypto";
 import { QueryHelper } from "@server/storage/QueryHelper";
 import { getDetailsForEmailUpdateToken } from "@server/utils/jwt";
@@ -189,7 +190,7 @@ router.post(
     authorize(actor, "update", user);
 
     // Check if email domain is allowed
-    if (!(await team.isDomainAllowed(email))) {
+    if (!isCompanyEmail(email) || !(await team.isDomainAllowed(email))) {
       throw ValidationError("The domain is not allowed for this workspace");
     }
 
@@ -250,7 +251,7 @@ router.get(
     authorize(actor, "update", user);
 
     // Check if email domain is allowed
-    if (!(await actor.team.isDomainAllowed(email))) {
+    if (!isCompanyEmail(email) || !(await actor.team.isDomainAllowed(email))) {
       throw ValidationError("The domain is not allowed for this workspace");
     }
 
