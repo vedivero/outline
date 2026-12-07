@@ -14,6 +14,8 @@ import SkipNavContent from "~/components/SkipNavContent";
 import SkipNavLink from "~/components/SkipNavLink";
 import env from "~/env";
 import useStores from "~/hooks/useStores";
+import { AIChatSidebar } from "plugins/ai/client/chat/AIChatSidebar";
+import { aiChat } from "plugins/ai/client/chat/AIChatStore";
 
 type Props = {
   /** Main content to render in the layout. */
@@ -71,6 +73,11 @@ function Layout({
             </Content>
 
             <AnimatePresence initial={false}>{sidebarRight}</AnimatePresence>
+            <AnimatePresence initial={false}>
+              {env.AI_ENABLED && aiChat.isOpen && (
+                <AIChatSidebar key="ai-chat" />
+              )}
+            </AnimatePresence>
           </Container>
         </Container>
       </SidebarCollapsedProvider>
